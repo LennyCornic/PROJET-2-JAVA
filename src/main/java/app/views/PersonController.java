@@ -8,68 +8,84 @@ import javafx.fxml.FXML;
 import javafx.scene.control.*;
 import javafx.scene.layout.Pane;
 import javafx.collections.ObservableList;
+import javafx.collections.transformation.FilteredList; // Import important
+import java.util.function.UnaryOperator;
 
 public class PersonController {
 
-    @FXML
-    private TableView<Person> personTable;
+    @FXML private TableView<Person> personTable;
+    @FXML private TableColumn<Person, String> personColumn;
+    @FXML private Pane formPane;
+    @FXML private TextField searchField; // Nouveau champ
 
-    @FXML
-    private TableColumn<Person, String> personColumn;
-
-    @FXML
-    private Pane formPane;
-
-    //fields
-    @FXML
-    private TextField lastNameField;
-    @FXML
-    private TextField firstNameField;
-    @FXML
-    private TextField nicknameField;
-    @FXML
-    private TextField phoneField;
-    @FXML
-    private TextField addressField;
-    @FXML
-    private TextField emailField;
-    @FXML
-    private TextField birthField;
-
-    //buttons
-    @FXML
-    private RadioButton radio1;
-    @FXML
-    private RadioButton radio2;
-    @FXML
-    private RadioButton radio3;
+    @FXML private TextField lastNameField;
+    @FXML private TextField firstNameField;
+    @FXML private TextField nicknameField;
+    @FXML private TextField phoneField;
+    @FXML private TextField addressField;
+    @FXML private TextField emailField;
+    @FXML private TextField birthField;
 
     private Person currentPerson;
+    private FilteredList<Person> filteredData; // Liste pour la recherche
 
     @FXML
     public void initialize() {
         personColumn.setCellValueFactory(new PersonValueFactory());
-        populateList();
+        
+        // --- LOGIQUE DE RECHERCHE ---
+        ObservableList<Person> allPersons = PersonService.getPersons();
+        filteredData = new FilteredList<>(allPersons, p -> true);
 
-        // selection listener for TableView
+        // On écoute chaque lettre tapée dans le champ de recherche
+        searchField.textProperty().addListener((observable, oldValue, newValue) -> {
+            filteredData.setPredicate(person -> {
+                // Si la barre est vide, on affiche tout
+                if (newValue == null || newValue.isEmpty()) return true;
+
+                String lowerCaseFilter = newValue.toLowerCase();
+
+                // On cherche dans le nom, le prénom ou le surnom
+                if (person.getLastName().toLowerCase().contains(lowerCaseFilter)) return true;
+                if (person.getFirstName().toLowerCase().contains(lowerCaseFilter)) return true;
+                if (person.getNickname().toLowerCase().contains(lowerCaseFilter)) return true;
+
+                return false; // Pas de match
+            });
+        });
+
+        // On lie la liste filtrée à la table
+        personTable.setItems(filteredData);
+
+        // --- TES FILTRES EXISTANTS ---
+        UnaryOperator<TextFormatter.Change> nameFilter = change -> 
+            change.getControlNewText().matches("[a-zA-Z\\s\\-']*") ? change : null;
+        lastNameField.setTextFormatter(new TextFormatter<>(nameFilter));
+        firstNameField.setTextFormatter(new TextFormatter<>(nameFilter));
+
+        UnaryOperator<TextFormatter.Change> phoneFilter = change -> 
+            change.getControlNewText().matches("\\d*") ? change : null;
+        phoneField.setTextFormatter(new TextFormatter<>(phoneFilter));
+
+        UnaryOperator<TextFormatter.Change> birthFilter = change -> 
+            change.getControlNewText().matches("[\\d\\-]*") ? change : null;
+        birthField.setTextFormatter(new TextFormatter<>(birthFilter));
+
         personTable.getSelectionModel().selectedItemProperty().addListener(
                 (observable, oldValue, newValue) -> showQuestionDetails(newValue)
         );
     }
 
+    // Plus besoin de setItems dans refreshList carFilteredList reste liée à PersonService.getPersons()
     public void refreshList() {
         personTable.refresh();
         personTable.getSelectionModel().clearSelection();
     }
 
-    public void populateList() { //get the list of persons from the service + refresh
-        ObservableList<Person> persons = PersonService.getPersons();
-        personTable.setItems(persons);
-        System.out.println("Persons retrieved: " + persons.size()); // Debug
-        refreshList();
+    public void populateList() {
+        // Déjà géré dans initialize via filteredData
     }
 
-    // show the details of a person in the form when you click on it
     public void showQuestionDetails(Person personToShow){
         if (personToShow != null) {
             formPane.setVisible(true);
@@ -86,10 +102,9 @@ public class PersonController {
         }
     }
 
-    //updates a person that you modified
+    @FXML
     public void handleSaveButton(ActionEvent actionEvent) {
         if (currentPerson != null) {
-            // take the new (or not) infos from the fields
             currentPerson.setLastName(lastNameField.getText());
             currentPerson.setFirstName(firstNameField.getText());
             currentPerson.setNickname(nicknameField.getText());
@@ -97,57 +112,38 @@ public class PersonController {
             currentPerson.setAddress(addressField.getText());
             currentPerson.setEmailAddress(emailField.getText());
             currentPerson.setBirthDate(birthField.getText());
-            // save and send to db
+            
             PersonService.updatePerson(currentPerson);
-            // refresh
-            refreshList();
-
-            System.out.println(currentPerson.getId() + " updated."); //debug
-        } else { //meaning we are creating a new person
-            currentPerson = new Person(lastNameField.getText(), firstNameField.getText(),
+        } else { 
+            Person newPerson = new Person(lastNameField.getText(), firstNameField.getText(),
                     nicknameField.getText(), phoneField.getText(), addressField.getText(),
-                    emailField.getText(),birthField.getText());
-            //PersonService handle the addition
-            PersonService.addPerson(currentPerson);
-            System.out.println(currentPerson.getId() + " added."); //debug
-
-            refreshList();
-            formPane.setVisible(false); //hide the form as we deleted the person
-            currentPerson = null; //update
+                    emailField.getText(), birthField.getText());
+            PersonService.addPerson(newPerson);
         }
+        
+        refreshList();
+        formPane.setVisible(false);
+        currentPerson = null;
     }
 
-    //delete a person
+    @FXML
     public void handleDeleteButton(ActionEvent actionEvent) {
-        if (currentPerson != null) { //if a person is selected
-            // alert for the deletion
-            Alert alert = new Alert(Alert.AlertType.CONFIRMATION, "Delete " + currentPerson.getId() + " ?",
-                    ButtonType.YES, ButtonType.NO); //yes/no confirmation box
-            alert.setTitle("Deletion confirmation"); // title
-            alert.setHeaderText(null); // no header
-
+        if (currentPerson != null) {
+            Alert alert = new Alert(Alert.AlertType.CONFIRMATION, "Supprimer " + currentPerson.getLastName() + " ?");
             alert.showAndWait().ifPresent(response -> {
-                if (response == ButtonType.YES) { //yes
-                    // deletion using PersonService
+                if (response == ButtonType.YES) {
                     PersonService.deletePerson(currentPerson);
-
-                    // Mise à jour de la liste
                     refreshList();
-                    formPane.setVisible(false); //hide the form as we deleted the person
-                    currentPerson = null; //update
+                    formPane.setVisible(false);
+                    currentPerson = null;
                 }
             });
-        } else {
-            System.out.println("No person selected."); //debug
         }
     }
 
-    //show the form to add a new person
-    // Show the form to add a new person
+    @FXML
     public void handleNewButton(ActionEvent actionEvent) {
-        // Show the form in case we have no person selected
         formPane.setVisible(true);
-        // Clear all input fields in case we were editing a person
         lastNameField.clear();
         firstNameField.clear();
         nicknameField.clear();
@@ -155,11 +151,6 @@ public class PersonController {
         addressField.clear();
         emailField.clear();
         birthField.clear();
-
-        // Reset currentPerson (important to differentiate new entry from edit)
-        currentPerson = null;
-
-        System.out.println("Forms opened.");//debug
+        currentPerson = null; 
     }
-
 }

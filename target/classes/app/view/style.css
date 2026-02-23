@@ -66,7 +66,7 @@
     -fx-background-color: -fx-table-cell-border-color, #FFFFFF;
 }
 
-.table-row-cell:selected:odd {
+.table-row-cell:selected {
     -fx-background-color: #072AC8;
 }
 
